@@ -1,4 +1,4 @@
-import { readdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
 import { gunzipSync } from 'node:zlib';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -27,6 +27,7 @@ for (const [partsDir, output] of sources) {
 
   const data = gunzipSync(Buffer.from(encoded, 'base64'));
   const destination = path.join(root, output);
+  await mkdir(path.dirname(destination), { recursive: true });
   await writeFile(destination, data);
   console.log(`Restored ${output} (${data.length} bytes)`);
 }
