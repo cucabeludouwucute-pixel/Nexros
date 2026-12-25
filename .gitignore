@@ -1,0 +1,11 @@
+node_modules/
+dist/
+target/
+src-tauri/target/
+src-tauri/gen/
+src-tauri/icons/
+src/main.js
+src/style.css
+src-tauri/src/main.rs
+.DS_Store
+*.log

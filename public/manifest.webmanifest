@@ -1,0 +1,18 @@
+{
+  "name": "Nexros Multi-AI",
+  "short_name": "Nexros",
+  "description": "A tua plataforma multi-AI local-first.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#08090d",
+  "theme_color": "#08090d",
+  "orientation": "any",
+  "icons": [
+    {
+      "src": "/assets/nexros-icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

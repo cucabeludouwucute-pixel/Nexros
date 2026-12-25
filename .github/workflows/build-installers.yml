@@ -1,0 +1,164 @@
+name: Build Nexros installers
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    tags:
+      - 'v*'
+
+permissions:
+  contents: read
+
+jobs:
+  linux-appimage:
+    name: CachyOS / Linux AppImage (x86_64)
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install system dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential curl wget file libssl-dev libayatana-appindicator3-dev \
+            librsvg2-dev patchelf libwebkit2gtk-4.1-dev libxdo-dev libfuse2
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@stable
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore source files
+        run: node scripts/restore-source.mjs
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build AppImage x86_64
+        run: npm run tauri:build -- --bundles appimage
+      - name: Normalize artifact name and checksum
+        shell: bash
+        run: |
+          mapfile -t files < <(find src-tauri/target/release/bundle/appimage -maxdepth 1 -type f -name '*.AppImage' -print)
+          test "${#files[@]}" -gt 0
+          cp "${files[0]}" Nexros-0.3.1-x86_64.AppImage
+          sha256sum Nexros-0.3.1-x86_64.AppImage > Nexros-0.3.1-x86_64.AppImage.sha256
+      - name: Upload AppImage
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nexros-0.3.1-CachyOS-Linux-x86_64-AppImage
+          path: |
+            Nexros-0.3.1-x86_64.AppImage
+            Nexros-0.3.1-x86_64.AppImage.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  windows-exe:
+    name: Windows 10/11 installer (x64)
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust MSVC
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: x86_64-pc-windows-msvc
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore source files
+        run: node scripts/restore-source.mjs
+      - name: Install NSIS
+        shell: pwsh
+        run: choco install nsis -y --no-progress
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+      - name: Build Windows x64 setup EXE
+        run: npm run tauri:build -- --bundles nsis
+      - name: Normalize artifact name and checksum
+        shell: pwsh
+        run: |
+          $file = Get-ChildItem 'src-tauri/target/release/bundle/nsis' -Filter '*.exe' -File | Select-Object -First 1
+          if (-not $file) { throw 'No NSIS EXE was generated.' }
+          Copy-Item $file.FullName 'Nexros-0.3.1-Setup.exe'
+          $hash = (Get-FileHash 'Nexros-0.3.1-Setup.exe' -Algorithm SHA256).Hash.ToLower()
+          "$hash  Nexros-0.3.1-Setup.exe" | Set-Content 'Nexros-0.3.1-Setup.exe.sha256'
+      - name: Upload EXE
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nexros-0.3.1-Windows-10-11-x64-Setup
+          path: |
+            Nexros-0.3.1-Setup.exe
+            Nexros-0.3.1-Setup.exe.sha256
+          if-no-files-found: error
+          retention-days: 30
+
+  android-universal-apk:
+    name: Android universal APK (ARM / ARM64 / x86 / x86_64)
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+      - name: Install Rust Android targets
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,armv7-linux-androideabi,i686-linux-android,x86_64-linux-android
+      - name: Install Java
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Install Android SDK
+        uses: android-actions/setup-android@v3
+      - name: Install Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0" "ndk;27.0.12077973"
+          echo "ANDROID_HOME=$ANDROID_HOME" >> "$GITHUB_ENV"
+          echo "NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/27.0.12077973" >> "$GITHUB_ENV"
+      - name: Install cargo-ndk
+        run: cargo install cargo-ndk --locked
+      - name: Install Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Restore source files
+        run: node scripts/restore-source.mjs
+      - name: Install JavaScript dependencies
+        run: npm install --no-audit --no-fund
+      - name: Initialize Android project
+        run: npm run tauri:android:init -- --ci
+      - name: Build universal APK
+        # Tauri includes all supported targets in the APK by default; do not use --split-per-abi.
+        run: npm run tauri:android:build -- --debug --apk
+      - name: Verify APK contains all four ABIs and calculate checksum
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+          import hashlib, shutil, zipfile
+          candidates = list(Path('src-tauri/gen/android/app/build/outputs/apk').rglob('*.apk'))
+          if not candidates:
+              raise SystemExit('No APK was generated.')
+          apk = candidates[0]
+          with zipfile.ZipFile(apk) as archive:
+              abis = {name.split('/')[1] for name in archive.namelist() if name.startswith('lib/') and len(name.split('/')) > 2}
+          required = {'armeabi-v7a', 'arm64-v8a', 'x86', 'x86_64'}
+          missing = required - abis
+          if missing:
+              raise SystemExit(f'APK is not universal; missing ABIs: {sorted(missing)}; found: {sorted(abis)}')
+          output = Path('Nexros-0.3.1-Universal.apk')
+          shutil.copy2(apk, output)
+          digest = hashlib.sha256(output.read_bytes()).hexdigest()
+          Path(str(output) + '.sha256').write_text(f'{digest}  {output.name}\n')
+          print(f'Universal APK verified: {sorted(abis)}')
+          PY
+      - name: Upload universal APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Nexros-0.3.1-Android-Universal-APK-Android-7-plus
+          path: |
+            Nexros-0.3.1-Universal.apk
+            Nexros-0.3.1-Universal.apk.sha256
+          if-no-files-found: error
+          retention-days: 30

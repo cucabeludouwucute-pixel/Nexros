@@ -1,0 +1,27 @@
+{
+  "name": "nexros-multi-ai",
+  "private": true,
+  "version": "0.3.1",
+  "type": "module",
+  "scripts": {
+    "predev": "node scripts/restore-source.mjs",
+    "dev": "node server.mjs",
+    "prebuild": "node scripts/restore-source.mjs",
+    "build": "node build.mjs",
+    "preview": "node server.mjs --dist",
+    "pretauri:dev": "node scripts/restore-source.mjs",
+    "tauri:dev": "tauri dev",
+    "pretauri:build": "node scripts/restore-source.mjs && npm run tauri:icon",
+    "tauri:build": "tauri build",
+    "pretauri:android:init": "node scripts/restore-source.mjs",
+    "tauri:android:init": "tauri android init",
+    "pretauri:android:dev": "node scripts/restore-source.mjs",
+    "tauri:android:dev": "tauri android dev",
+    "pretauri:android:build": "node scripts/restore-source.mjs && npm run tauri:icon",
+    "tauri:android:build": "tauri android build",
+    "tauri:icon": "tauri icon public/assets/nexros-icon.svg"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.13.1"
+  }
+}
